@@ -10,9 +10,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg', 'apple-touch-icon.png', 'logos/*'],
       manifest: {
-        name: 'Balance Uber/Didi',
-        short_name: 'Balance',
-        description: 'Lo que gano y lo que gasto haciendo Uber y Didi',
+        name: 'Kilómetro Neto',
+        short_name: 'Km Neto',
+        description: 'Lo que ganás y lo que gastás manejando con apps',
         lang: 'es-AR',
         start_url: '/',
         display: 'standalone',
@@ -28,7 +28,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         // Las rutas del login de Google (/__/auth/...) no las tiene que atender la app.
-        navigateFallbackDenylist: [/^\/__\//],
+        navigateFallbackDenylist: [/^\/__\//, /^\/api\//],
       },
     }),
   ],
