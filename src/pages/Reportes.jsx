@@ -3,7 +3,7 @@ import {
   Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import {
-  aFecha, corto, DIAS, diaSemana, diasDelRango, enRango, fmtNum, hoyISO,
+  aFecha, alquilerEnRango, colorPlataforma, corto, plataformasDe, DIAS, diaSemana, diasDelRango, enRango, fmtNum, hoyISO,
   mejorHorario, nombreGasto, num, pesos, totalGastos, fechaCorta, rangoMes, rangoSemana, resumenEstaciones, sumarDias, sumarMeses,
   totalizar, usoPersonal,
 } from '../lib/calc'
@@ -31,7 +31,7 @@ function etiquetaPeriodo(modo, r) {
   return `${aFecha(r.desde).toLocaleDateString('es-AR', op)} – ${aFecha(r.hasta).toLocaleDateString('es-AR', op)}`
 }
 
-export default function Reportes({ jornadas, cargas, gastos, ctx }) {
+export default function Reportes({ jornadas, cargas, gastos, ajustes, ctx }) {
   const [modo, setModo] = useState('semana')
   const [ancla, setAncla] = useState(hoyISO())
   const rango = modo === 'semana' ? rangoSemana(ancla) : rangoMes(ancla)
@@ -44,7 +44,11 @@ export default function Reportes({ jornadas, cargas, gastos, ctx }) {
     .filter((g) => enRango(g.fecha, rango))
     .sort((a, b) => (a.fecha < b.fecha ? 1 : -1))
   const gAuto = totalGastos(gastosPeriodo)
-  const quedaFinal = t.ganancia - gAuto
+  const alquiler = alquilerEnRango(ajustes, rango)
+  const ganancia = t.ganancia - alquiler
+  const porHora = t.horas > 0 ? ganancia / t.horas : 0
+  const quedaFinal = ganancia - gAuto
+  const comb = ctx.info.nombre
 
   const porDia = diasDelRango(rango).map((d) => ({
     nombre: modo === 'semana' ? DIAS[diaSemana(d)] : String(aFecha(d).getDate()),
@@ -53,16 +57,19 @@ export default function Reportes({ jornadas, cargas, gastos, ctx }) {
 
   const balance = [
     { nombre: 'Ingresos', valor: t.ingresos, color: C.gris },
-    { nombre: 'Nafta', valor: t.nafta, color: C.rojo },
+    { nombre: comb === 'Combustible' ? 'Comb.' : comb, valor: t.nafta, color: C.rojo },
     { nombre: 'Peajes', valor: t.peajes, color: C.rojo },
+    ...(alquiler > 0 ? [{ nombre: 'Alquiler', valor: alquiler, color: C.rojo }] : []),
     ...(gAuto > 0 ? [{ nombre: 'Auto', valor: gAuto, color: C.rojo }] : []),
-    { nombre: 'Ganancia', valor: t.ganancia, color: t.ganancia < 0 ? C.rojo : C.verde },
+    { nombre: 'Ganancia', valor: ganancia, color: ganancia < 0 ? C.rojo : C.verde },
   ]
 
-  const plataformas = ['Uber', 'Didi'].map((p) => ({
+  const nombresPlat = [...new Set([...plataformasDe(ajustes), ...delPeriodo.map((j) => j.plataforma).filter(Boolean)])]
+  const plataformas = nombresPlat.map((p) => ({
     nombre: p, ...totalizar(delPeriodo.filter((j) => j.plataforma === p), ctx),
   }))
   const torta = plataformas.filter((p) => p.ingresos > 0)
+  const mostrarPlat = plataformas.filter((p) => p.cantidad > 0 || plataformasDe(ajustes).includes(p.nombre))
 
   const horario = mejorHorario(jornadas, ctx)
   const hayHorario = horario.porDia.some((d) => d.horas > 0)
@@ -94,12 +101,13 @@ export default function Reportes({ jornadas, cargas, gastos, ctx }) {
         <>
           <div className="tarjeta">
             <span className="tarjeta-titulo">Ganancia limpia</span>
-            <p className={`monto-medio ${t.ganancia < 0 ? 'rojo' : 'verde'}`}>{pesos(t.ganancia)}</p>
+            <p className={`monto-medio ${ganancia < 0 ? 'rojo' : 'verde'}`}>{pesos(ganancia)}</p>
             <div className="grilla-datos">
               <Dato etiqueta="Ingresos" valor={pesos(t.ingresos)} />
-              <Dato etiqueta="Nafta" valor={pesos(t.nafta)} tono="rojo" />
+              <Dato etiqueta={comb} valor={pesos(t.nafta)} tono="rojo" />
               <Dato etiqueta="Peajes" valor={pesos(t.peajes)} tono="rojo" />
-              <Dato etiqueta="Por hora" valor={pesos(t.porHora)} />
+              {alquiler > 0 && <Dato etiqueta="Alquiler" valor={pesos(alquiler)} tono="rojo" />}
+              <Dato etiqueta="Por hora" valor={pesos(porHora)} />
               <Dato etiqueta="Horas" valor={fmtNum(t.horas)} />
               <Dato etiqueta="Km" valor={fmtNum(t.km, 0)} />
               <Dato etiqueta="En efectivo" valor={pesos(t.efectivo)} />
@@ -142,14 +150,14 @@ export default function Reportes({ jornadas, cargas, gastos, ctx }) {
           </div>
 
           <div className="tarjeta">
-            <span className="tarjeta-titulo">Uber vs. Didi</span>
+            <span className="tarjeta-titulo">Por app</span>
             {torta.length > 0 && (
               <div className="grafico">
                 <ResponsiveContainer width="100%" height={170}>
                   <PieChart>
                     <Pie data={torta} dataKey="ingresos" nameKey="nombre" innerRadius={48} outerRadius={72}
                       paddingAngle={torta.length > 1 ? 3 : 0} stroke="none">
-                      {torta.map((p) => <Cell key={p.nombre} fill={p.nombre === 'Didi' ? C.didi : C.uber} />)}
+                      {torta.map((p) => <Cell key={p.nombre} fill={colorPlataforma(p.nombre).fondo} />)}
                     </Pie>
                     <Tooltip {...tooltip} />
                   </PieChart>
@@ -161,7 +169,7 @@ export default function Reportes({ jornadas, cargas, gastos, ctx }) {
                 <tr><th></th><th>Ingresos</th><th>Ganancia</th><th>Por hora</th></tr>
               </thead>
               <tbody>
-                {plataformas.map((p) => (
+                {mostrarPlat.map((p) => (
                   <tr key={p.nombre}>
                     <td><Plataforma nombre={p.nombre} chica /></td>
                     <td>{pesos(p.ingresos)}</td>
@@ -190,7 +198,7 @@ export default function Reportes({ jornadas, cargas, gastos, ctx }) {
             ))}
           </ul>
           <div className="grilla-datos">
-            <Dato etiqueta="Ganancia limpia" valor={pesos(t.ganancia)} tono={t.ganancia < 0 ? 'rojo' : 'verde'} />
+            <Dato etiqueta="Ganancia limpia" valor={pesos(ganancia)} tono={ganancia < 0 ? 'rojo' : 'verde'} />
             <Dato etiqueta="Gastos del auto" valor={pesos(gAuto)} tono="rojo" />
           </div>
           <div className="fila-entre">
@@ -198,11 +206,11 @@ export default function Reportes({ jornadas, cargas, gastos, ctx }) {
             <span className={`monto-chico ${quedaFinal < 0 ? 'rojo' : 'verde'}`}>{pesos(quedaFinal)}</span>
           </div>
           <p className="tenue chico">
-            {t.ganancia <= 0
+            {ganancia <= 0
               ? 'En este período no hubo ganancia para cubrir estos gastos.'
               : quedaFinal >= 0
-                ? 'Lo que ganaste haciendo Uber/Didi cubrió todos los gastos del auto. 🙌'
-                : `Haciendo Uber/Didi cubriste el ${fmtNum((t.ganancia / gAuto) * 100, 0)}% de los gastos del auto.`}
+                ? 'Lo que ganaste trabajando cubrió todos los gastos del auto. 🙌'
+                : `Trabajando cubriste el ${fmtNum((ganancia / gAuto) * 100, 0)}% de los gastos del auto.`}
           </p>
         </div>
       )}
@@ -245,7 +253,7 @@ export default function Reportes({ jornadas, cargas, gastos, ctx }) {
             <Dato etiqueta="Km personales" valor={fmtNum(personal.personal, 0)} />
             <Dato etiqueta="Costo personal" valor={pesos(personal.costo)} tono="rojo" />
           </div>
-          <p className="tenue chico">Lo que te cuestan en nafta los viajes al laburo y demás, según tus registros.</p>
+          <p className="tenue chico">Lo que te cuestan en combustible los km que no son de trabajo, según tus registros.</p>
         </div>
       )}
 
@@ -253,10 +261,14 @@ export default function Reportes({ jornadas, cargas, gastos, ctx }) {
         <div className="tarjeta">
           <span className="tarjeta-titulo">Estaciones</span>
           <table className="tabla">
-            <thead><tr><th>Estación</th><th>Veces</th><th>$ por litro</th></tr></thead>
+            <thead><tr><th>Estación</th><th>Veces</th><th>Precio</th></tr></thead>
             <tbody>
               {estaciones.map((e) => (
-                <tr key={e.nombre}><td>{e.nombre}</td><td>{e.veces}</td><td>{pesos(e.precioLitro)}</td></tr>
+                <tr key={`${e.nombre}-${e.combustible}`}>
+                  <td>{e.nombre}{ctx.info.tipo === 'ambos' && <span className="tenue chico"> · {e.combustible}</span>}</td>
+                  <td>{e.veces}</td>
+                  <td>{pesos(e.precioLitro)}/{e.unidad}</td>
+                </tr>
               ))}
             </tbody>
           </table>

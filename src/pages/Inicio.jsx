@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  calcularJornada, enRango, estadoMantenimiento, fechaCorta, fmtNum, ganadoDesde, hoyISO,
+  alquilerEnRango, calcularJornada, combDe, COMBUSTIBLES, enRango, estadoMantenimiento, fechaCorta, fmtNum, ganadoDesde, hoyISO,
   nombreGasto, num, pesos, rangoSemana, totalizar,
 } from '../lib/calc'
 import { Dato, Icono, Plataforma } from '../components/ui'
@@ -29,8 +29,12 @@ export default function Inicio({ jornadas, cargas, gastos, ajustes, ctx, kmAct, 
   const hoy = hoyISO()
   const semana = rangoSemana(hoy)
   const t = totalizar(jornadas.filter((j) => enRango(j.fecha, semana)), ctx)
+  const alquiler = alquilerEnRango(ajustes, semana, hoy)
+  const ganancia = t.ganancia - alquiler
+  const porHora = t.horas > 0 ? ganancia / t.horas : 0
   const meta = num(ajustes.metaSemanal)
-  const avance = meta > 0 ? Math.min(100, Math.max(0, (t.ganancia / meta) * 100)) : 0
+  const avance = meta > 0 ? Math.min(100, Math.max(0, (ganancia / meta) * 100)) : 0
+  const costoKmHoy = ctx.costoKm(hoy)
   const mantenimiento = estadoMantenimiento(ajustes, kmAct).filter((m) => m.configurado)
 
   const registros = [
@@ -48,8 +52,11 @@ export default function Inicio({ jornadas, cargas, gastos, ajustes, ctx, kmAct, 
     <section className="pagina">
       <header className="cabecera">
         <p className="sobretitulo">Esta semana</p>
-        <h1 className={`monto-grande ${t.ganancia < 0 ? 'rojo' : 'verde'}`}>{pesos(t.ganancia)}</h1>
-        <p className="tenue">ganancia limpia · {t.cantidad} {t.cantidad === 1 ? 'jornada' : 'jornadas'}</p>
+        <h1 className={`monto-grande ${ganancia < 0 ? 'rojo' : 'verde'}`}>{pesos(ganancia)}</h1>
+        <p className="tenue">
+          ganancia limpia · {t.cantidad} {t.cantidad === 1 ? 'jornada' : 'jornadas'}
+          {alquiler > 0 && ' · con el alquiler descontado'}
+        </p>
       </header>
 
       <AvisoInstalar />
@@ -62,23 +69,23 @@ export default function Inicio({ jornadas, cargas, gastos, ajustes, ctx, kmAct, 
           </div>
           <div className="barra"><div className="barra-relleno" style={{ width: `${avance}%` }} /></div>
           <p className="tenue chico">
-            {t.ganancia >= meta ? '¡Meta cumplida!' : `Te faltan ${pesos(meta - t.ganancia)}`}
+            {ganancia >= meta ? '¡Meta cumplida!' : `Te faltan ${pesos(meta - ganancia)}`}
           </p>
         </div>
       )}
 
       <div className="grilla-datos">
         <Dato etiqueta="Ingresos" valor={pesos(t.ingresos)} />
-        <Dato etiqueta="Gastos" valor={pesos(t.gastos)} tono={t.gastos > 0 ? 'rojo' : ''} />
+        <Dato etiqueta={alquiler > 0 ? 'Gastos y alquiler' : 'Gastos'} valor={pesos(t.gastos + alquiler)} tono={t.gastos + alquiler > 0 ? 'rojo' : ''} />
         <Dato etiqueta="Horas" valor={fmtNum(t.horas)} />
-        <Dato etiqueta="Por hora" valor={pesos(t.porHora)} />
+        <Dato etiqueta="Por hora" valor={pesos(porHora)} />
       </div>
 
       {mantenimiento.length > 0 && (
         <div className="tarjeta">
           <span className="tarjeta-titulo">Mantenimiento</span>
           {mantenimiento.map((m) => {
-            const ganado = ganadoDesde(jornadas, ctx, m.ultimo)
+            const ganado = ganadoDesde(jornadas, ctx, m.ultimo, [...cargas, ...gastos])
             const cubre = m.costo > 0 ? Math.min(100, Math.max(0, (ganado / m.costo) * 100)) : 0
             return (
               <div key={m.clave} className="mant">
@@ -111,23 +118,25 @@ export default function Inicio({ jornadas, cargas, gastos, ajustes, ctx, kmAct, 
 
       <div className="tarjeta">
         <span className="tarjeta-titulo">Consumo del auto</span>
-        {ctx.rend.kmPorLitro ? (
+        {costoKmHoy > 0 ? (
           <p className="consumo">
-            <b>{fmtNum(ctx.rend.kmPorLitro)} km/l</b>
-            <span className="tenue"> · {pesos(ctx.costoKm(hoy))} por km
-              {ctx.rend.fuente === 'manual' && ' (estimado en Ajustes)'}</span>
+            {ctx.rend.kmPorUnidad && <b>{fmtNum(ctx.rend.kmPorUnidad)} km/{ctx.info.unidad}</b>}
+            <span className={ctx.rend.kmPorUnidad ? 'tenue' : ''}>
+              {ctx.rend.kmPorUnidad ? ' · ' : ''}{pesos(costoKmHoy)} por km
+              {ctx.rend.fuente === 'manual' && ' (estimado en Ajustes)'}
+            </span>
           </p>
         ) : (
           <p className="tenue chico">
-            Cargá nafta al menos dos veces, con el cuentakilómetros, y la app calcula el consumo real.
-            Mientras tanto podés poner uno estimado en Ajustes.
+            Hacé al menos dos cargas con el cuentakilómetros y la app calcula cuánto te cuesta cada km.
+            {ctx.info.tipo !== 'ambos' && ' Mientras tanto podés poner un consumo estimado en Ajustes.'}
           </p>
         )}
       </div>
 
       <h2 className="subtitulo">Últimos registros</h2>
       {registros.length === 0 ? (
-        <p className="vacio">Todavía no cargaste nada. Arrancá por la nafta o por tu primera jornada.</p>
+        <p className="vacio">Todavía no cargaste nada. Arrancá por una carga de combustible o por tu primera jornada.</p>
       ) : (
         <ul className="lista">
           {registros.map(({ tipo, datos }) => {
@@ -138,14 +147,14 @@ export default function Inicio({ jornadas, cargas, gastos, ajustes, ctx, kmAct, 
                   <div className="item-linea">
                     {tipo === 'jornada'
                       ? <Plataforma nombre={datos.plataforma} chica />
-                      : <span className="etiqueta-nafta">{tipo === 'nafta' ? 'Nafta' : 'Auto'}</span>}
+                      : <span className="etiqueta-nafta">{tipo === 'nafta' ? COMBUSTIBLES[combDe(datos)].nombre : 'Auto'}</span>}
                     <span className="tenue chico">{fechaCorta(datos.fecha)}</span>
                   </div>
                   <span className="tenue chico">
                     {tipo === 'jornada'
                       ? `${fmtNum(r.km, 0)} km · ${fmtNum(r.horas)} h`
                       : tipo === 'nafta'
-                        ? `${fmtNum(num(datos.litros))} l${datos.estacion ? ` · ${datos.estacion}` : ''}`
+                        ? `${fmtNum(num(datos.litros))} ${COMBUSTIBLES[combDe(datos)].unidad}${datos.estacion ? ` · ${datos.estacion}` : ''}`
                         : `${nombreGasto(datos.tipo)}${datos.detalle ? ` · ${datos.detalle}` : ''}`}
                   </span>
                 </div>

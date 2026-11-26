@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { colorPlataforma, nombrePlataforma } from '../lib/calc'
 
 /* Íconos propios, trazos simples */
 const trazos = {
@@ -25,16 +26,17 @@ export function Icono({ nombre, tam = 22 }) {
   )
 }
 
-/* Plataforma: muestra el logo si ponés el archivo en public/logos/, si no, el nombre con su color */
+/* Plataforma: el nombre con su color (y el logo, si ponés el archivo en public/logos/) */
 export function Plataforma({ nombre, chica = false }) {
   const [hayLogo, setHayLogo] = useState(true)
-  const clase = nombre === 'Didi' ? 'didi' : 'uber'
+  const { fondo, texto } = colorPlataforma(nombre)
+  const archivo = nombre.toLowerCase().replace(/\s+/g, '')
   return (
-    <span className={`plat plat-${clase} ${chica ? 'plat-chica' : ''}`}>
+    <span className={`plat ${chica ? 'plat-chica' : ''}`} style={{ background: fondo, color: texto }}>
       {hayLogo && (
-        <img src={`/logos/${clase}.png`} alt="" onError={() => setHayLogo(false)} />
+        <img src={`/logos/${archivo}.png`} alt="" onError={() => setHayLogo(false)} />
       )}
-      {nombre}
+      {nombrePlataforma(nombre)}
     </span>
   )
 }
@@ -62,9 +64,9 @@ export function Dato({ etiqueta, valor, tono }) {
   )
 }
 
-export function Segmentos({ opciones, valor, onCambio }) {
+export function Segmentos({ opciones, valor, onCambio, envolver = false }) {
   return (
-    <div className="segmentos" role="radiogroup">
+    <div className={`segmentos ${envolver ? 'envolver' : ''}`} role="radiogroup">
       {opciones.map((o) => (
         <button key={o.valor} type="button" role="radio" aria-checked={valor === o.valor}
           className={valor === o.valor ? 'activo' : ''} onClick={() => onCambio(o.valor)}>

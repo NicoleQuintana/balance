@@ -4,7 +4,7 @@ import FormNafta from './FormNafta'
 import FormGasto from './FormGasto'
 
 // Pestaña "Gastos": nafta o gastos del auto (service, aceite, repuestos…).
-export default function Gastos({ edicion, cargas, kmAct, onGuardar, onCancelar }) {
+export default function Gastos({ edicion, cargas, kmAct, info, onGuardar, onCancelar }) {
   const [tipo, setTipo] = useState(edicion?.tipo === 'gasto' ? 'gasto' : 'nafta')
   const inicial = edicion?.tipo === tipo ? edicion.datos : null
   const editando = Boolean(edicion)
@@ -20,14 +20,14 @@ export default function Gastos({ edicion, cargas, kmAct, onGuardar, onCancelar }
 
       {!editando && (
         <Segmentos
-          opciones={[{ valor: 'nafta', etiqueta: 'Nafta' }, { valor: 'gasto', etiqueta: 'Auto' }]}
+          opciones={[{ valor: 'nafta', etiqueta: info.nombre }, { valor: 'gasto', etiqueta: 'Auto' }]}
           valor={tipo}
           onCambio={setTipo}
         />
       )}
 
       {tipo === 'nafta' ? (
-        <FormNafta key={inicial?.id ?? 'nueva'} inicial={inicial} cargas={cargas} kmAct={kmAct}
+        <FormNafta key={inicial?.id ?? 'nueva'} inicial={inicial} cargas={cargas} kmAct={kmAct} info={info}
           onGuardar={onGuardar('nafta')} onCancelar={onCancelar} />
       ) : (
         <FormGasto key={inicial?.id ?? 'nuevo'} inicial={inicial} kmAct={kmAct}

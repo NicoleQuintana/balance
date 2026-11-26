@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   createUserWithEmailAndPassword,
+  deleteUser,
+  EmailAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithCredential,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
 } from 'firebase/auth'
-import { collection, deleteDoc, doc, onSnapshot, setDoc } from 'firebase/firestore'
+import { collection, deleteDoc, doc, getDocs, onSnapshot, setDoc, writeBatch } from 'firebase/firestore'
 import { auth, db, firebaseActivo } from './firebase'
 
 export const AJUSTES_BASE = {
@@ -18,6 +21,14 @@ export const AJUSTES_BASE = {
   intervaloAceite: 10000,
   costoService: 0,
   costoAceite: 0,
+  autoConfigurado: false,
+  tipoAuto: 'propio',
+  alquilerMonto: 0,
+  alquilerPeriodo: 'semana',
+  alquilerDesde: '',
+  combustible: 'nafta',
+  modoKm: 'cuentakm',
+  plataformas: ['Uber', 'Didi'],
 }
 
 /* ---------- Modo local (sin Firebase) ---------- */
@@ -59,6 +70,7 @@ const MENSAJES = {
   'auth/too-many-requests': 'Demasiados intentos. Esperá un rato y probá de nuevo.',
   'auth/network-request-failed': 'No hay conexión. Probá cuando tengas señal.',
   'auth/operation-not-allowed': 'Falta habilitar el acceso con mail en Firebase.',
+  'auth/requires-recent-login': 'Por seguridad, cerrá sesión, volvé a entrar y probá de nuevo.',
 }
 export const mensajeError = (e) => MENSAJES[e?.code] ?? 'Algo salió mal. Probá de nuevo.'
 
@@ -142,6 +154,7 @@ export function borrar(user, nombre, id) {
 
 export function useAjustes(user) {
   const [ajustes, setAjustes] = useState(AJUSTES_BASE)
+  const [cargado, setCargado] = useState(false)
   const uid = user?.uid
 
   useEffect(() => {
@@ -149,14 +162,22 @@ export function useAjustes(user) {
     if (!firebaseActivo) {
       const cargar = () => setAjustes({ ...AJUSTES_BASE, ...leerLocal('ajustes', {}) })
       cargar()
+      setCargado(true)
       bus.addEventListener('ajustes', cargar)
       return () => bus.removeEventListener('ajustes', cargar)
     }
-    return onSnapshot(
+    // Si en este celu todavía no hay nada guardado, esperamos la respuesta del servidor
+    // (o 5 segundos, por si no hay señal) antes de decidir que la cuenta es nueva.
+    const espera = setTimeout(() => setCargado(true), 5000)
+    const corte = onSnapshot(
       doc(db, 'users', uid, 'config', 'ajustes'),
-      (s) => setAjustes({ ...AJUSTES_BASE, ...(s.data() ?? {}) }),
-      (err) => console.error(err),
+      (s) => {
+        setAjustes({ ...AJUSTES_BASE, ...(s.data() ?? {}) })
+        if (s.exists() || !s.metadata.fromCache) setCargado(true)
+      },
+      (err) => { console.error(err); setCargado(true) },
     )
+    return () => { clearTimeout(espera); corte() }
   }, [uid])
 
   const guardarAjustes = useCallback(
@@ -172,5 +193,32 @@ export function useAjustes(user) {
     [uid],
   )
 
-  return [ajustes, guardarAjustes]
+  return [ajustes, guardarAjustes, cargado]
+}
+
+/* ---------- Borrar cuenta ---------- */
+
+// Borra todos los datos de la cuenta y la cuenta misma. Pide la contraseña para confirmar.
+export async function borrarCuenta(clave) {
+  if (!firebaseActivo) {
+    try {
+      Object.keys(localStorage).filter((k) => k.startsWith('balance:')).forEach((k) => localStorage.removeItem(k))
+    } catch { /* nada */ }
+    window.location.reload()
+    return
+  }
+  const user = auth.currentUser
+  await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, clave))
+  const refs = []
+  for (const nombre of ['jornadas', 'cargas', 'gastos']) {
+    const snap = await getDocs(collection(db, 'users', user.uid, nombre))
+    snap.forEach((d) => refs.push(d.ref))
+  }
+  refs.push(doc(db, 'users', user.uid, 'config', 'ajustes'))
+  for (let i = 0; i < refs.length; i += 400) {
+    const lote = writeBatch(db)
+    refs.slice(i, i + 400).forEach((r) => lote.delete(r))
+    await lote.commit()
+  }
+  await deleteUser(user)
 }

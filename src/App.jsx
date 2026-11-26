@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { crearContexto, kmActual, num } from './lib/calc'
+import { crearContexto, kmActual, num, plataformasDe } from './lib/calc'
 import { borrar, guardar, mensajeError, useAjustes, useAuth, useColeccion } from './lib/store'
 import { Campo, Icono } from './components/ui'
 import Inicio from './pages/Inicio'
 import FormJornada from './pages/FormJornada'
 import Gastos from './pages/Gastos'
+import Bienvenida from './pages/Bienvenida'
 import Reportes from './pages/Reportes'
 import Ajustes from './pages/Ajustes'
 
@@ -54,8 +55,8 @@ function Login({ auth }) {
   return (
     <div className="login">
       <img src="/icon.svg" alt="" width="72" height="72" />
-      <h1>Balance</h1>
-      <p className="tenue">Lo que ganás y lo que gastás haciendo Uber y Didi.</p>
+      <h1>Kilómetro Neto</h1>
+      <p className="tenue">Lo que ganás y lo que gastás manejando con apps.</p>
 
       <form className="login-form" onSubmit={enviar} noValidate>
         <Campo etiqueta="Mail" type="email" autoComplete="email" inputMode="email"
@@ -86,7 +87,7 @@ function Principal({ auth }) {
   const jornadas = useColeccion(user, 'jornadas')
   const cargas = useColeccion(user, 'cargas')
   const gastos = useColeccion(user, 'gastos')
-  const [ajustes, guardarAjustes] = useAjustes(user)
+  const [ajustes, guardarAjustes, ajustesCargados] = useAjustes(user)
   const [pestana, setPestana] = useState('inicio')
   const [edicion, setEdicion] = useState(null)
   const [mensaje, setMensaje] = useState('')
@@ -127,6 +128,9 @@ function Principal({ auth }) {
   }
 
   const inicial = (tipo) => (edicion?.tipo === tipo ? edicion.datos : null)
+
+  if (!ajustesCargados) return <div className="login"><div className="spinner" /></div>
+  if (!ajustes.autoConfigurado) return <Bienvenida ajustes={ajustes} guardarAjustes={guardarAjustes} />
   const claveForm = (tipo) => inicial(tipo)?.id ?? 'nuevo'
 
   return (
@@ -137,14 +141,14 @@ function Principal({ auth }) {
             onEditar={editar} onBorrar={alBorrar} />
         )}
         {pestana === 'jornada' && (
-          <FormJornada key={claveForm('jornada')} inicial={inicial('jornada')} ctx={ctx} kmAct={kmAct}
+          <FormJornada key={claveForm('jornada')} inicial={inicial('jornada')} ctx={ctx} kmAct={kmAct} modoKm={ajustes.modoKm} plataformas={plataformasDe(ajustes)}
             onGuardar={alGuardar('jornada')} onCancelar={() => irA('inicio')} />
         )}
         {pestana === 'gastos' && (
           <Gastos key={edicion?.datos?.id ?? 'nuevo'} edicion={edicion?.tipo !== 'jornada' ? edicion : null}
-            cargas={cargas} kmAct={kmAct} onGuardar={alGuardar} onCancelar={() => irA('inicio')} />
+            cargas={cargas} kmAct={kmAct} info={ctx.info} onGuardar={alGuardar} onCancelar={() => irA('inicio')} />
         )}
-        {pestana === 'reportes' && <Reportes jornadas={jornadas} cargas={cargas} gastos={gastos} ctx={ctx} />}
+        {pestana === 'reportes' && <Reportes jornadas={jornadas} cargas={cargas} gastos={gastos} ajustes={ajustes} ctx={ctx} />}
         {pestana === 'ajustes' && (
           <Ajustes key={JSON.stringify(ajustes)} ajustes={ajustes} guardarAjustes={guardarAjustes} jornadas={jornadas} cargas={cargas} gastos={gastos}
             ctx={ctx} kmAct={kmAct} auth={auth} avisar={setMensaje} />

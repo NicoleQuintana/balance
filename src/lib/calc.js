@@ -60,26 +60,53 @@ export function diasDelRango(r) {
 export const fechaCorta = (iso) =>
   aFecha(iso).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' })
 
-/* ---------- Nafta ---------- */
+/* ---------- Combustible (nafta, GNC o los dos) ---------- */
 
-// Consumo real con el método de tanque a tanque: km entre la primera y la última
-// carga, dividido los litros cargados después de la primera.
-export function rendimiento(cargas, ajustes) {
-  const ord = cargas
-    .filter((c) => num(c.kmOdometro) > 0)
-    .sort((a, b) => num(a.kmOdometro) - num(b.kmOdometro))
-  if (ord.length >= 2) {
-    const km = num(ord.at(-1).kmOdometro) - num(ord[0].kmOdometro)
-    const litros = ord.slice(1).reduce((s, c) => s + num(c.litros), 0)
-    if (km > 0 && litros > 0) return { kmPorLitro: km / litros, fuente: 'real' }
-  }
-  const manual = num(ajustes?.kmPorLitroManual)
-  if (manual > 0) return { kmPorLitro: manual, fuente: 'manual' }
-  return { kmPorLitro: null, fuente: null }
+export const COMBUSTIBLES = {
+  nafta: { nombre: 'Nafta', unidad: 'l', unidadLarga: 'litro' },
+  gnc: { nombre: 'GNC', unidad: 'm³', unidadLarga: 'm³' },
+}
+export const combDe = (carga) => (carga?.combustible === 'gnc' ? 'gnc' : 'nafta')
+
+export function infoCombustible(ajustes) {
+  const tipo = ajustes?.combustible === 'gnc' || ajustes?.combustible === 'ambos' ? ajustes.combustible : 'nafta'
+  if (tipo === 'ambos') return { tipo, nombre: 'Combustible', usado: 'Combustible usado', unidad: null }
+  return { tipo, ...COMBUSTIBLES[tipo], usado: tipo === 'gnc' ? 'GNC usado' : 'Nafta usada' }
 }
 
-// Precio por litro de la última carga hecha hasta esa fecha.
-export function precioLitroEn(cargas, iso) {
+const porKm = (a, b) => num(a.kmOdometro) - num(b.kmOdometro)
+const conKm = (cargas) => cargas.filter((c) => num(c.kmOdometro) > 0).sort(porKm)
+
+// Costo real por km: lo que pagaste entre la primera y la última de las cargas recientes,
+// dividido los km recorridos entre ellas. Sirve igual para nafta, GNC o mezclado.
+function costoPorKmReal(cargas, iso) {
+  const validas = conKm(cargas).filter((c) => num(c.monto) > 0)
+  if (validas.length < 2) return null
+  let sub = validas.filter((c) => c.fecha <= iso)
+  if (sub.length < 2) sub = validas
+  sub = sub.slice(-8)
+  const km = num(sub.at(-1).kmOdometro) - num(sub[0].kmOdometro)
+  const monto = sub.slice(1).reduce((s, c) => s + num(c.monto), 0)
+  return km > 0 && monto > 0 ? monto / km : null
+}
+
+// Rendimiento (km por litro o por m³) cuando el auto usa un solo combustible.
+export function rendimiento(cargas, ajustes) {
+  const info = infoCombustible(ajustes)
+  if (info.tipo === 'ambos') return { kmPorUnidad: null, fuente: null }
+  const ord = conKm(cargas.filter((c) => combDe(c) === info.tipo))
+  if (ord.length >= 2) {
+    const km = num(ord.at(-1).kmOdometro) - num(ord[0].kmOdometro)
+    const cantidad = ord.slice(1).reduce((s, c) => s + num(c.litros), 0)
+    if (km > 0 && cantidad > 0) return { kmPorUnidad: km / cantidad, fuente: 'real' }
+  }
+  const manual = num(ajustes?.kmPorLitroManual)
+  if (manual > 0) return { kmPorUnidad: manual, fuente: 'manual' }
+  return { kmPorUnidad: null, fuente: null }
+}
+
+// Precio por litro (o m³) de la última carga hecha hasta esa fecha.
+export function precioUnidadEn(cargas, iso) {
   const validas = cargas
     .filter((c) => num(c.litros) > 0 && num(c.monto) > 0)
     .sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0))
@@ -90,18 +117,53 @@ export function precioLitroEn(cargas, iso) {
 }
 
 export function crearContexto(cargas, ajustes) {
+  const info = infoCombustible(ajustes)
   const rend = rendimiento(cargas, ajustes)
   const costoKm = (iso) => {
-    const precio = precioLitroEn(cargas, iso)
-    return precio && rend.kmPorLitro ? precio / rend.kmPorLitro : 0
+    const real = costoPorKmReal(cargas, iso)
+    if (real) return real
+    if (rend.kmPorUnidad && info.tipo !== 'ambos') {
+      const precio = precioUnidadEn(cargas.filter((c) => combDe(c) === info.tipo), iso)
+      return precio ? precio / rend.kmPorUnidad : 0
+    }
+    return 0
   }
-  return { rend, costoKm }
+  return { info, rend, costoKm }
+}
+
+/* ---------- Alquiler del auto ---------- */
+
+const DIAS_PERIODO = { dia: 1, semana: 7, mes: 30.4375 }
+export const PERIODOS_ALQUILER = [
+  { valor: 'dia', etiqueta: 'Por día' },
+  { valor: 'semana', etiqueta: 'Semanal' },
+  { valor: 'mes', etiqueta: 'Mensual' },
+]
+
+export function alquilerDiario(ajustes) {
+  if (ajustes?.tipoAuto !== 'alquilado') return 0
+  return num(ajustes.alquilerMonto) / (DIAS_PERIODO[ajustes.alquilerPeriodo] ?? 7)
+}
+
+// Alquiler de los días transcurridos del período (hasta hoy), desde que se alquila el auto.
+export function alquilerEnRango(ajustes, r, hoy = hoyISO()) {
+  const diario = alquilerDiario(ajustes)
+  if (!diario) return 0
+  const desde = ajustes.alquilerDesde && ajustes.alquilerDesde > r.desde ? ajustes.alquilerDesde : r.desde
+  const hasta = r.hasta < hoy ? r.hasta : hoy
+  if (desde > hasta) return 0
+  return diario * diasDelRango({ desde, hasta }).length
 }
 
 /* ---------- Jornadas ---------- */
 
+// Km de la jornada: por cuentakilómetros (inicio y fin) o el total del día cargado directo.
+export const usaCuentakm = (j) => num(j.kmFin) > 0 && num(j.kmInicio) > 0
+export const kmJornada = (j) =>
+  usaCuentakm(j) ? Math.max(0, num(j.kmFin) - num(j.kmInicio)) : Math.max(0, num(j.kmDia))
+
 export function calcularJornada(j, ctx) {
-  const km = Math.max(0, num(j.kmFin) - num(j.kmInicio))
+  const km = kmJornada(j)
   const efectivo = num(j.efectivo)
   const app = num(j.app)
   const propinas = num(j.propinas)
@@ -177,7 +239,7 @@ export function usoPersonal(jornadas, cargas, ctx) {
   const l = lecturas(jornadas, cargas)
   if (l.length < 2) return null
   const total = Math.max(...l) - Math.min(...l)
-  const trabajo = jornadas.reduce((s, j) => s + Math.max(0, num(j.kmFin) - num(j.kmInicio)), 0)
+  const trabajo = jornadas.reduce((s, j) => s + kmJornada(j), 0)
   const personal = Math.max(0, total - trabajo)
   return { total, trabajo, personal, costo: personal * ctx.costoKm(hoyISO()) }
 }
@@ -205,11 +267,13 @@ export function resumenEstaciones(cargas) {
   for (const c of cargas) {
     const nombre = (c.estacion || '').trim()
     if (!nombre) continue
-    const e = mapa.get(nombre.toLowerCase()) ?? { nombre, veces: 0, litros: 0, monto: 0 }
+    const comb = combDe(c)
+    const clave = `${nombre.toLowerCase()}|${comb}`
+    const e = mapa.get(clave) ?? { nombre, combustible: COMBUSTIBLES[comb].nombre, unidad: COMBUSTIBLES[comb].unidad, veces: 0, litros: 0, monto: 0 }
     e.veces += 1
     e.litros += num(c.litros)
     e.monto += num(c.monto)
-    mapa.set(nombre.toLowerCase(), e)
+    mapa.set(clave, e)
   }
   return [...mapa.values()]
     .map((e) => ({ ...e, precioLitro: e.litros > 0 ? e.monto / e.litros : 0 }))
@@ -227,7 +291,43 @@ export const TIPOS_GASTO = [
 export const nombreGasto = (tipo) => TIPOS_GASTO.find((t) => t.valor === tipo)?.nombre ?? 'Gasto'
 export const totalGastos = (gastos) => gastos.reduce((s, g) => s + num(g.monto), 0)
 
-// Lo ganado haciendo Uber/Didi desde el último service (o aceite), para ver cuánto del próximo ya cubriste.
-export function ganadoDesde(jornadas, ctx, kmDesde) {
-  return totalizar(jornadas.filter((j) => num(j.kmInicio) >= num(kmDesde)), ctx).ganancia
+// Lo ganado trabajando desde el último service (o aceite), para ver cuánto del próximo ya cubriste.
+// Las jornadas cargadas con "km del día" no tienen cuentakilómetros: se toman por fecha,
+// desde el primer registro en que el auto ya había pasado ese kilometraje.
+export function ganadoDesde(jornadas, ctx, kmDesde, otros = []) {
+  const desde = num(kmDesde)
+  const fechas = [...jornadas.filter(usaCuentakm).map((j) => ({ km: num(j.kmInicio), fecha: j.fecha })),
+    ...otros.map((o) => ({ km: num(o.kmOdometro), fecha: o.fecha }))]
+    .filter((x) => x.km >= desde && x.fecha)
+    .map((x) => x.fecha)
+    .sort()
+  const fechaDesde = fechas[0]
+  return totalizar(jornadas.filter((j) =>
+    usaCuentakm(j) ? num(j.kmInicio) >= desde : Boolean(fechaDesde && j.fecha >= fechaDesde)), ctx).ganancia
+}
+
+/* ---------- Plataformas ---------- */
+
+export const PLATAFORMAS_SUGERIDAS = ['Uber', 'Didi', 'Cabify', 'inDrive']
+const COLORES_PLATAFORMA = {
+  uber: { fondo: '#f4f4f5', texto: '#0a0a0b' },
+  didi: { fondo: '#ff7a1a', texto: '#0a0a0b' },
+  cabify: { fondo: '#8b5cf6', texto: '#ffffff' },
+  indrive: { fondo: '#a3e635', texto: '#0a0a0b' },
+}
+const PALETA_EXTRA = ['#60a5fa', '#f472b6', '#facc15', '#2dd4bf', '#f87171', '#94a3b8']
+
+export const nombrePlataforma = (p) => (p === 'Didi' ? 'DiDi' : p)
+
+export function colorPlataforma(nombre = '') {
+  const clave = nombre.toLowerCase().replace(/\s+/g, '')
+  if (COLORES_PLATAFORMA[clave]) return COLORES_PLATAFORMA[clave]
+  let h = 0
+  for (const ch of clave) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  return { fondo: PALETA_EXTRA[h % PALETA_EXTRA.length], texto: '#0a0a0b' }
+}
+
+export function plataformasDe(ajustes) {
+  const lista = Array.isArray(ajustes?.plataformas) ? ajustes.plataformas.filter(Boolean) : []
+  return lista.length ? lista : ['Uber', 'Didi']
 }

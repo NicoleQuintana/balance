@@ -1,4 +1,4 @@
-import { calcularJornada, hoyISO, nombreGasto, num } from './calc'
+import { calcularJornada, combDe, COMBUSTIBLES, hoyISO, nombreGasto, num } from './calc'
 
 const porFecha = (a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0)
 
@@ -12,14 +12,14 @@ export async function exportarExcel(jornadas, cargas, gastos, ctx) {
       Plataforma: j.plataforma,
       'Hora de inicio': j.horaInicio || '',
       Horas: r.horas,
-      'Km inicio': num(j.kmInicio),
-      'Km fin': num(j.kmFin),
+      'Km inicio': num(j.kmInicio) || '',
+      'Km fin': num(j.kmFin) || '',
       'Km trabajados': r.km,
       Efectivo: r.efectivo,
       'App / tarjeta': r.app,
       Propinas: r.propinas,
       Peajes: r.peajes,
-      'Nafta (estimada)': Math.round(r.nafta),
+      'Combustible (estimado)': Math.round(r.nafta),
       'Ganancia limpia': Math.round(r.ganancia),
       'Ganancia por hora': Math.round(r.porHora),
     }
@@ -27,10 +27,12 @@ export async function exportarExcel(jornadas, cargas, gastos, ctx) {
 
   const filasNafta = [...cargas].sort(porFecha).map((c) => ({
     Fecha: c.fecha,
+    Combustible: COMBUSTIBLES[combDe(c)].nombre,
     Estación: c.estacion || '',
-    Litros: num(c.litros),
+    Cantidad: num(c.litros),
+    Unidad: COMBUSTIBLES[combDe(c)].unidad,
     Monto: num(c.monto),
-    'Precio por litro': num(c.litros) > 0 ? Math.round(num(c.monto) / num(c.litros)) : '',
+    'Precio por unidad': num(c.litros) > 0 ? Math.round(num(c.monto) / num(c.litros)) : '',
     Cuentakilómetros: num(c.kmOdometro),
   }))
 
@@ -44,7 +46,7 @@ export async function exportarExcel(jornadas, cargas, gastos, ctx) {
 
   const libro = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(filasJornadas), 'Jornadas')
-  XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(filasNafta), 'Nafta')
+  XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(filasNafta), 'Combustible')
   XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(filasGastos), 'Gastos del auto')
-  XLSX.writeFile(libro, `balance-${hoyISO()}.xlsx`)
+  XLSX.writeFile(libro, `kilometro-neto-${hoyISO()}.xlsx`)
 }
