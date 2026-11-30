@@ -224,3 +224,7 @@ button:disabled { opacity: .4; cursor: default; }
 .btn-texto.rojo { color: var(--rojo); text-decoration-color: rgba(248, 113, 113, .4); align-self: flex-start; }
 .zona-peligro { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid rgba(248, 113, 113, .5); border-radius: 12px; }
 .btn-peligro { min-height: 52px; border-radius: 14px; font-weight: 700; font-size: 16px; border: 0; background: var(--rojo); color: #0a0a0b; }
+
+.casilla { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--borde); border-radius: 12px; background: var(--tarjeta); cursor: pointer; }
+.casilla input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--verde); flex-shrink: 0; }
+.casilla > span { display: flex; flex-direction: column; gap: 2px; }

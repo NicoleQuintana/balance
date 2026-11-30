@@ -104,7 +104,7 @@ export default function FormJornada({ inicial, ctx, kmAct, modoKm, plataformas, 
             <Dato etiqueta="Por hora" valor={pesos(r.porHora)} />
           </div>
           {!ctx.costoKm(hoyISO()) && (
-            <p className="tenue chico">Todavía no hay consumo calculado, así que el combustible da $0. Hacé al menos dos cargas con el cuentakilómetros{ctx.info.tipo !== 'ambos' && ' o poné un consumo estimado en Ajustes'}.</p>
+            <p className="tenue chico">Todavía no hay consumo calculado, así que el combustible da $0. {ctx.info.tipo === 'ambos' ? 'Hacé al menos tres cargas con el cuentakilómetros.' : 'Poné un consumo estimado en Ajustes, o llená el tanque dos veces marcando "Llené el tanque".'}</p>
           )}
         </div>
 

@@ -102,7 +102,7 @@ export default function Ajustes({ ajustes, guardarAjustes, jornadas, cargas, gas
               value={f.kmPorLitroManual} onChange={cambiar('kmPorLitroManual')}
               ayuda={ctx.rend.fuente === 'real' && auto.combustible === ctx.info.tipo
                 ? `Ya se usa el consumo real: ${fmtNum(ctx.rend.kmPorUnidad)} km/${unidad}.`
-                : 'Se usa hasta que tengas dos cargas con el cuentakilómetros.'} />
+                : 'Se usa hasta que llenes el tanque dos veces. Lo podés sacar de la computadora de a bordo.'} />
           </fieldset>
         )}
 

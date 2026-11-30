@@ -30,6 +30,7 @@ export async function exportarExcel(jornadas, cargas, gastos, ctx) {
     Combustible: COMBUSTIBLES[combDe(c)].nombre,
     Estación: c.estacion || '',
     Cantidad: num(c.litros),
+    'Lleno': c.lleno ? 'Sí' : 'No',
     Unidad: COMBUSTIBLES[combDe(c)].unidad,
     Monto: num(c.monto),
     'Precio por unidad': num(c.litros) > 0 ? Math.round(num(c.monto) / num(c.litros)) : '',

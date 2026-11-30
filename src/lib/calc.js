@@ -77,29 +77,44 @@ export function infoCombustible(ajustes) {
 const porKm = (a, b) => num(a.kmOdometro) - num(b.kmOdometro)
 const conKm = (cargas) => cargas.filter((c) => num(c.kmOdometro) > 0).sort(porKm)
 
-// Costo real por km: lo que pagaste entre la primera y la última de las cargas recientes,
-// dividido los km recorridos entre ellas. Sirve igual para nafta, GNC o mezclado.
-function costoPorKmReal(cargas, iso) {
+// Ventana entre dos tanques llenos: los km entre ellos y todo lo que se cargó en el medio
+// (incluido el segundo lleno). Así las cargas parciales no arruinan el cálculo.
+function ventanaLlenas(cargas, iso) {
+  const ord = conKm(cargas)
+  const llenas = ord.filter((c) => c.lleno)
+  let sub = llenas.filter((c) => c.fecha <= iso)
+  if (sub.length < 2) sub = llenas
+  if (sub.length < 2) return null
+  sub = sub.slice(-4)
+  const desde = num(sub[0].kmOdometro)
+  const hasta = num(sub.at(-1).kmOdometro)
+  const medio = ord.filter((c) => num(c.kmOdometro) > desde && num(c.kmOdometro) <= hasta)
+  const km = hasta - desde
+  const cantidad = medio.reduce((s, c) => s + num(c.litros), 0)
+  const monto = medio.reduce((s, c) => s + num(c.monto), 0)
+  return km > 0 && cantidad > 0 ? { km, cantidad, monto } : null
+}
+
+// Con nafta y GNC no hay un solo tanque para llenar: se promedia lo pagado entre cargas.
+// Con muchas cargas el error de las parciales se compensa.
+function costoPorKmMezcla(cargas, iso) {
   const validas = conKm(cargas).filter((c) => num(c.monto) > 0)
-  if (validas.length < 2) return null
+  if (validas.length < 3) return null
   let sub = validas.filter((c) => c.fecha <= iso)
-  if (sub.length < 2) sub = validas
-  sub = sub.slice(-8)
+  if (sub.length < 3) sub = validas
+  sub = sub.slice(-10)
   const km = num(sub.at(-1).kmOdometro) - num(sub[0].kmOdometro)
   const monto = sub.slice(1).reduce((s, c) => s + num(c.monto), 0)
   return km > 0 && monto > 0 ? monto / km : null
 }
 
-// Rendimiento (km por litro o por m³) cuando el auto usa un solo combustible.
+// Rendimiento (km por litro o por m³) cuando el auto usa un solo combustible:
+// entre dos tanques llenos; si todavía no hay dos, el estimado de Ajustes.
 export function rendimiento(cargas, ajustes) {
   const info = infoCombustible(ajustes)
   if (info.tipo === 'ambos') return { kmPorUnidad: null, fuente: null }
-  const ord = conKm(cargas.filter((c) => combDe(c) === info.tipo))
-  if (ord.length >= 2) {
-    const km = num(ord.at(-1).kmOdometro) - num(ord[0].kmOdometro)
-    const cantidad = ord.slice(1).reduce((s, c) => s + num(c.litros), 0)
-    if (km > 0 && cantidad > 0) return { kmPorUnidad: km / cantidad, fuente: 'real' }
-  }
+  const v = ventanaLlenas(cargas.filter((c) => combDe(c) === info.tipo), '9999-12-31')
+  if (v) return { kmPorUnidad: v.km / v.cantidad, fuente: 'real' }
   const manual = num(ajustes?.kmPorLitroManual)
   if (manual > 0) return { kmPorUnidad: manual, fuente: 'manual' }
   return { kmPorUnidad: null, fuente: null }
@@ -120,8 +135,9 @@ export function crearContexto(cargas, ajustes) {
   const info = infoCombustible(ajustes)
   const rend = rendimiento(cargas, ajustes)
   const costoKm = (iso) => {
-    const real = costoPorKmReal(cargas, iso)
-    if (real) return real
+    if (info.tipo === 'ambos') return costoPorKmMezcla(cargas, iso) ?? 0
+    const v = ventanaLlenas(cargas.filter((c) => combDe(c) === info.tipo), iso)
+    if (v) return v.monto / v.km
     if (rend.kmPorUnidad && info.tipo !== 'ambos') {
       const precio = precioUnidadEn(cargas.filter((c) => combDe(c) === info.tipo), iso)
       return precio ? precio / rend.kmPorUnidad : 0

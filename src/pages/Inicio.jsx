@@ -128,8 +128,9 @@ export default function Inicio({ jornadas, cargas, gastos, ajustes, ctx, kmAct, 
           </p>
         ) : (
           <p className="tenue chico">
-            Hacé al menos dos cargas con el cuentakilómetros y la app calcula cuánto te cuesta cada km.
-            {ctx.info.tipo !== 'ambos' && ' Mientras tanto podés poner un consumo estimado en Ajustes.'}
+            {ctx.info.tipo === 'ambos'
+              ? 'Con tres cargas con el cuentakilómetros, la app calcula cuánto te cuesta cada km.'
+              : 'Cuando llenes el tanque dos veces (marcando "Llené el tanque"), la app calcula tu consumo real. Mientras tanto, poné un consumo estimado en Ajustes.'}
           </p>
         )}
       </div>
@@ -154,7 +155,7 @@ export default function Inicio({ jornadas, cargas, gastos, ajustes, ctx, kmAct, 
                     {tipo === 'jornada'
                       ? `${fmtNum(r.km, 0)} km · ${fmtNum(r.horas)} h`
                       : tipo === 'nafta'
-                        ? `${fmtNum(num(datos.litros))} ${COMBUSTIBLES[combDe(datos)].unidad}${datos.estacion ? ` · ${datos.estacion}` : ''}`
+                        ? `${fmtNum(num(datos.litros))} ${COMBUSTIBLES[combDe(datos)].unidad}${datos.lleno ? ' · lleno' : ''}${datos.estacion ? ` · ${datos.estacion}` : ''}`
                         : `${nombreGasto(datos.tipo)}${datos.detalle ? ` · ${datos.detalle}` : ''}`}
                   </span>
                 </div>
